@@ -275,8 +275,17 @@ function pianoTone(S, f) {
   return (S.ks[id] = { buf, f0 });
 }
 
+// musicbox: a mallet or a bell rings out, whatever the note's length, unless the voice has a rel=: then the bar
+// is damped when the written note ends (as a player lays the mallet or a hand on it), over about that time.
+// With a ring=, the voice has a player's touch: a note that sounds that long or longer rings out, and a shorter
+// one is damped when it ends, the shorter the sooner, so runs stay clean and long notes sing.
+const dampAt = (p, t, d) => {
+  if (p.ring) return d >= p.ring ? {} : { damp: t + d, dampTau: Math.max(0.004, (p.rel || 0.3) / 4 * (d / p.ring)) };
+  return p.rel ? { damp: t + d, dampTau: Math.max(0.004, p.rel / 4) } : {};
+};
+
 /* ------------------------------------------------------------ instruments */
-// play(S, out, t, dur, freq, vel, p) ; p = {from, glide, bright, att, rel, dyn, cents}
+// play(S, out, t, dur, freq, vel, p) ; p = {from, glide, bright, att, rel, ring, dyn, cents}
 // musicbox: optional per instrument: cents (how far a player's tuning strays, note to note) and
 // loose (how much of the human timing and loudness it gets; 0 for plain synths)
 const INST = {
@@ -290,7 +299,7 @@ const INST = {
   } },
   marimba: { rev: 0.18, level: 0.5, play(S, out, t, d, f, v, p) {
     const tau = clamp(0.26 * Math.sqrt(330 / f), 0.08, 0.6);
-    partial(S, out, t, f, { a: .002, tau, peak: v * .8 });
+    partial(S, out, t, f, { a: .002, tau, peak: v * .8, ...dampAt(p, t, d) });
     partial(S, out, t, f * 3.98, { a: .001, tau: tau * .18, peak: v * .22 * p.bright });
     partial(S, out, t, f * 9.9, { a: .001, tau: tau * .05, peak: v * .05 * p.bright });
     noise(S, out, t, { f: f * 2.5, q: 1.2, tau: .004, peak: v * .06 });
@@ -301,32 +310,32 @@ const INST = {
     const end = t + Math.min(tau * 7, d + 2.2);
     const lfo = S.ctx.createOscillator(); lfo.frequency.value = 5.2;
     const lg = G(S, 0.18); lfo.connect(lg).connect(trem.gain); lfo.start(t); lfo.stop(end);
-    partial(S, trem, t, f, { a: .002, tau, peak: v * .7, damp: t + d + 1.2, dampTau: .2 });
+    partial(S, trem, t, f, { a: .002, tau, peak: v * .7, damp: t + d + 1.2, dampTau: .2, ...dampAt(p, t, d) });
     partial(S, trem, t, f * 4, { a: .001, tau: .18, peak: v * .14 * p.bright });
     noise(S, trem, t, { f: f * 3, q: 1, tau: .004, peak: v * .03 });
   } },
   celesta: { rev: 0.35, level: 0.63, play(S, out, t, d, f, v, p) {
     const tau = clamp(0.55 * Math.pow(440 / f, 0.3), 0.2, 0.9);
-    partial(S, out, t, f, { a: .002, tau, peak: v * .7 });
-    partial(S, out, t, f * 2, { a: .001, tau: tau * .4, peak: v * .14 });
+    partial(S, out, t, f, { a: .002, tau, peak: v * .7, ...dampAt(p, t, d) });
+    partial(S, out, t, f * 2, { a: .001, tau: tau * .4, peak: v * .14, ...dampAt(p, t, d) });
     partial(S, out, t, f * 4.02, { a: .001, tau: tau * .12, peak: v * .1 * p.bright * dynB(p) }); // musicbox: dynB
     noise(S, out, t, { f: 5000, q: 1, tau: .003, peak: v * .04 });
   } },
   glock: { rev: 0.35, level: 0.53, play(S, out, t, d, f, v, p) {
-    partial(S, out, t, f, { a: .001, tau: .7, peak: v * .6 });
-    partial(S, out, t, f * 2.76, { a: .001, tau: .22, peak: v * .25 * p.bright });
+    partial(S, out, t, f, { a: .001, tau: .7, peak: v * .6, ...dampAt(p, t, d) });
+    partial(S, out, t, f * 2.76, { a: .001, tau: .22, peak: v * .25 * p.bright, ...dampAt(p, t, d) });
     partial(S, out, t, f * 5.4, { a: .001, tau: .07, peak: v * .14 * p.bright });
     partial(S, out, t, f * 8.93, { a: .001, tau: .03, peak: v * .06 * p.bright });
   } },
   xylophone: { rev: 0.2, level: 0.72, play(S, out, t, d, f, v, p) {
     const tau = clamp(0.13 * Math.sqrt(440 / f), 0.05, 0.25);
-    partial(S, out, t, f, { a: .001, tau, peak: v * .75 });
+    partial(S, out, t, f, { a: .001, tau, peak: v * .75, ...dampAt(p, t, d) });
     partial(S, out, t, f * 3, { a: .001, tau: tau * .4, peak: v * .35 * p.bright });
     partial(S, out, t, f * 6, { a: .001, tau: tau * .15, peak: v * .1 * p.bright });
     noise(S, out, t, { f: 4000, q: 1, tau: .004, peak: v * .1 });
   } },
   musicbox: { rev: 0.4, level: 0.64, play(S, out, t, d, f, v, p) {
-    partial(S, out, t, f, { a: .001, tau: .5, peak: v * .7 });
+    partial(S, out, t, f, { a: .001, tau: .5, peak: v * .7, ...dampAt(p, t, d) });
     partial(S, out, t, f * 3, { a: .001, tau: .12, peak: v * .12 });
     partial(S, out, t, f * 5.2, { a: .001, tau: .05, peak: v * .06 * p.bright });
     noise(S, out, t, { f: 7000, q: 2, tau: .002, peak: v * .05 });
@@ -1055,7 +1064,7 @@ function createSynth(ctx, dest, opts = {}) {
             if (c.v.drum) { c.def.hit(S, c.input, t + wob() * .004, ev.vel * (1 + wob() * .1)); return; }
             const n = ev.m.length, dyn = ev.vel * (1 + wob() * .08), vs = dyn / Math.sqrt(n);
             ev.m.forEach((m, i) => {
-              const p = { bright: c.v.bright, att: c.v.att, rel: c.v.rel, glide: c.v.glide, dyn,
+              const p = { bright: c.v.bright, att: c.v.att, rel: c.v.rel, ring: c.v.ring, glide: c.v.glide, dyn,
                 from: (ev.g != null && i === n - 1) ? mtof(ev.g) : null, cents: wob() * (c.def.cents || 0) };
               c.def.play(S, c.into, t + wob() * .008, ev.d, mtof(m), vs * (1 + wob() * .05), p);
             });

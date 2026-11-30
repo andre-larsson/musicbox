@@ -93,7 +93,8 @@ Voice options:
 - `glide=0.1` slide time in seconds for `~` notes (default 0.07)
 - `bright=1.5` tone brightness, 0.1 to 4 (default 1)
 - `att=0.05` attack time in seconds
-- `rel=0.5` release time in seconds
+- `rel=0.5` release time in seconds. A mallet or a bell (`marimba vibes celesta glock xylophone musicbox`) rings out whatever the note's length, unless it has a `rel=`: then it is damped when the written note ends, over about that time. `rel=0.08` with `gate=0.5` gives short, dry, damped mallets
+- `ring=0.3` gives a mallet or a bell a player's touch: a note that sounds for this many seconds or longer rings out, and a shorter one is damped when it ends, the shorter the sooner. Runs stay clean, long notes sing, and a part tightens as the tempo rises. `rel=` sets how soft the damping is (0.3 if left out), and `gate=` shortens the notes as usual
 - `layer=1` the lowest intensity at which this voice plays, 0 to 9 (default 0, which always plays)
 - `chance=0.7` each note or hit plays only this fraction of the time, rolled again every time it comes round (default 1)
 - `jitter=0.2` plays each note up to this many seconds late, at random, for a loose, unquantized feel (default 0)

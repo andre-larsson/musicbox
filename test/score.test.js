@@ -189,3 +189,10 @@ test('analyze flags out-of-range notes and non-chord tones', () => {
   assert.deepEqual(findings.harmony.map(f => [f.bar, f.notes[0], f.chord]), [[2, 'F#5', 'G']]);
   assert.deepEqual(findings.key.map(f => f.note), ['F#']);
 });
+
+test('ring= is parsed, and left out it is null', () => {
+  const s = compile('voice a marimba ring=0.3 rel=0.2\nvoice b celesta\npattern A\na | C4:16 |\nb | C5:16 |\n');
+  assert.deepEqual(s.errors, []);
+  assert.equal(s.voices[0].ring, 0.3);
+  assert.equal(s.voices[1].ring, null);
+});

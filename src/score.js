@@ -412,7 +412,7 @@ function parse(text) {
     if (!isDrum && !MELODIC.includes(instL)) { err(ln, `Unknown instrument "${inst}".`); return; }
     const v = {
       name, inst: instL, drum: isDrum, vol: 0.8, pan: 0, rev: null, trans: 0, glide: 0.07,
-      gate: 1, center: 62, bright: 1, att: null, rel: null, layer: 0,
+      gate: 1, center: 62, bright: 1, att: null, rel: null, ring: null, layer: 0,
       chance: 1, jitter: 0, arp: null, rate: 1, pool: 'chord', span: 1, human: 1, eq: null, color: null, formant: 0, ln // musicbox
     };
     for (const opt of w.slice(2)) {
@@ -430,6 +430,7 @@ function parse(text) {
         case 'bright': v.bright = num(val, 0.1, 4, 1); break;
         case 'att': v.att = num(val, 0.001, 4, 0.01); break;
         case 'rel': v.rel = num(val, 0.005, 6, 0.1); break;
+        case 'ring': v.ring = num(val, 0.02, 6, 0.3); break; // musicbox: mallets damp their short notes, see synth.js
         case 'layer': v.layer = Math.round(num(val, 0, 9, 0)); break; // musicbox
         // musicbox: chance and looseness, rolled each time a note comes round
         case 'chance': v.chance = num(val, 0, 1, 1); break;

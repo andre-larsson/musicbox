@@ -9,7 +9,8 @@ import { cpSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
 import { join, dirname, resolve, relative, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compile } from '../src/score.js';
-import { listScores } from './list-scores.js';
+import { listScores, listSung } from './list-scores.js';
+import { vocalsDir } from '../src/vocals.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const out = resolve(process.argv[2] || join(root, 'dist'));
@@ -32,6 +33,14 @@ mkdirSync(out, { recursive: true });
 for (const d of ['editor', 'src']) cpSync(join(root, d), join(out, d), { recursive: true });
 for (const f of scores) { mkdirSync(dirname(join(out, f)), { recursive: true }); cpSync(join(root, f), join(out, f)); }
 writeFileSync(join(out, 'scores', 'index.json'), JSON.stringify(scores, null, 1) + '\n');
+// musicbox: rendered vocals: each manifest and the clips it lists, and which scores have them
+const sung = listSung(root, scores);
+for (const f of sung) {
+  const dir = vocalsDir(f), manifest = JSON.parse(readFileSync(join(root, dir, 'vocals.json'), 'utf8'));
+  mkdirSync(join(out, dir), { recursive: true });
+  for (const name of ['vocals.json', ...manifest.clips.map(c => c.file)]) cpSync(join(root, dir, name), join(out, dir, name));
+}
+writeFileSync(join(out, 'scores', 'sung.json'), JSON.stringify(sung, null, 1) + '\n');
 mkdirSync(join(out, 'docs'));
 cpSync(join(root, 'docs', 'PROMPT.md'), join(out, 'docs', 'PROMPT.md'));
 for (const f of ['LICENSE', 'NOTICE', 'README.md']) cpSync(join(root, f), join(out, f));

@@ -1,0 +1,40 @@
+title Lantern Song
+composer musicbox
+about A short sung lullaby in 6/8 that shows lyrics and musicbox sing. Two bars of harp, then the verse; the loop leaves the singer out for four bars between verses.
+tempo 60
+beats 2
+steps 3
+key D minor
+reverb 0.35
+
+# the singer: an instrument plays the line as a guide until `musicbox sing` renders it
+voice singer voices vol=1 rev=0.15
+voice harp   harp     vol=0.3 center=D4 arp=updown pan=-0.2
+voice pad    strings  vol=0.15 center=F4 att=0.8 rel=1.5 layer=1
+voice bass   upright  vol=0.7
+bed sea sea vol=0.25
+
+pattern intro
+harmony | Dm | Dm |
+harp    | [*]:6 | % |
+bass    | D2:6 | = |
+
+pattern verse
+harmony       | Dm | Bb | F | C | Dm | Gm | Bb:3 A:3 | Dm |
+singer        | A4:2 G4 F4:2 E4 | D4:2 E4 F4:2 G4 | A4:2 A4 C5:2 A4 | G4:2 F4 E4:3 |
+lyrics singer | lan- -tern burn- -ing | through the dark- -ness | bring the sail- -ors | back to shore |
+singer        | A4:2 A4 D5:2 C5 | Bb4:2 A4 G4:2 Bb4 | F4:2 G4 A4:2 G4 | F4:2 E4 D4:3 |
+lyrics singer | through the fog and | through the thun- -der | sing un- -til the | ship is home |
+harp          | [*]:6 | % | % | % | % | % | % | % |
+pad           | [*]:6 | % | % | % | % | % | % | % |
+bass          | D2:6 | Bb1:6 | F2:6 | C2:6 | D2:6 | G1:6 | Bb1:3 A1:3 | D2:6 |
+
+# between verses the harp carries the tune and the singer rests
+pattern rest
+harmony | Dm | Bb | Gm | A |
+harp    | [*]:6 | % | % | % |
+pad     | [*]:6 | % | % | % |
+bass    | D2:6 | Bb1:6 | G1:6 | A1:6 |
+
+play intro
+loop verse rest

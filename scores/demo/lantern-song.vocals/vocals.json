@@ -1,0 +1,20 @@
+{
+ "format": 1,
+ "voice": "Hoshino Hanami -LoveSong- AI for DiffSinger, beta 2, with the Potluck vocoder v100",
+ "credits": [
+  "Vocals: Hoshino Hanami -LoveSong- AI for DiffSinger by Lotte V (https://lottev.moe), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)",
+  "Vocoder: Potluck Vocoder by tigermeat (https://github.com/mrtigermeat/potluck-vocoder), under its licence: https://github.com/mrtigermeat/potluck-vocoder/blob/main/LICENSE"
+ ],
+ "clips": [
+  {
+   "key": "verse:singer",
+   "pattern": "verse",
+   "trans": 0,
+   "voice": "singer",
+   "hash": "00da3d64cb95a2",
+   "file": "verse.singer.ogg",
+   "offset": -0.1525,
+   "duration": 16.254
+  }
+ ]
+}

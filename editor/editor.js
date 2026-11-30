@@ -2,6 +2,7 @@ import { MusicPlayer } from '../src/player.js';
 import { compile } from '../src/score.js';
 import { analyze } from '../src/analyze.js';
 import { scoreLink, scoreCode, decodeScore } from '../src/link.js';
+import { vocalsDir } from '../src/vocals.js';
 import { createTimeline, formatTime } from './timeline.js';
 import { createMaster } from './master.js';
 import { createDynamics } from './dynamics.js';
@@ -28,6 +29,7 @@ let storage;
 try { storage = window.localStorage; } catch { /* storage can be unavailable in private or restricted contexts */ }
 const library = createScoreLibrary(storage);
 let sampleFiles = [], loadedText = '', saveTimer = 0, openGeneration = 0;
+let sungFiles = new Set(), devServer = false; // scores with rendered vocals (musicbox sing)
 const sampleTitles = new Map();
 let song = null;         // last compiled score (may have errors)
 let playable = null;     // last compiled score without errors
@@ -308,6 +310,24 @@ function loadEditor(text, ref, reason) {
   library.select(ref);
   setScoreLocation(ref); renderLibrary(); showSaveState();
   apply(reason);
+  loadVocals(ref);
+}
+// A repository score's rendered vocals, also for a browser copy of one. The player only plays a
+// clip while it matches the score, so edits fall back to the voice's instrument line by line.
+async function loadVocals(ref) {
+  player.clearVocals();
+  const source = library.get(ref)?.source || ref;
+  if (!sungFiles.has(source)) return;
+  try {
+    const { clips } = await player.loadVocals('../' + vocalsDir(source));
+    if (clips && current === ref) say(`Sung vocals loaded: ${clips} line${clips === 1 ? '' : 's'}`);
+  } catch { /* the vocals went away; the voices play their instruments */ }
+}
+async function listSung() {
+  try {
+    const r = await fetch(devServer ? '../__sung' : '../scores/sung.json', { cache: 'no-store' });
+    if (r.ok) sungFiles = new Set(await r.json());
+  } catch { /* no vocals listed */ }
 }
 async function openFile(ref, reason = '') {
   saveDraft();
@@ -367,6 +387,8 @@ async function openLink(code) {
 async function init() {
   const { files, dev } = await listFiles();
   sampleFiles = files.length ? files : ['scores/demo/brinelight.scrim'];
+  devServer = dev;
+  await listSung();
   baseHint = dev ? 'Ctrl+Enter applies edits · files reload when saved' : 'Ctrl+Enter applies edits';
   renderLibrary();
   const available = ref => sampleFiles.includes(ref) || !!library.get(ref);
@@ -383,7 +405,10 @@ async function init() {
     es.onmessage = event => {
       const { file } = JSON.parse(event.data);
       if (!sampleFiles.includes(file)) { sampleFiles.push(file); sampleFiles.sort(); renderLibrary(); }
-      if (file === current) openFile(file, `Reloaded ${file}`);
+      listSung().then(() => {
+        if (file === current) openFile(file, `Reloaded ${file}`);
+        else if (library.get(current)?.source === file) loadVocals(current);
+      });
     };
   } catch { /* no live reload without the dev server */ }
 }

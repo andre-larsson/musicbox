@@ -7,6 +7,7 @@
 //   music.setIntensity(2);                 // fades layers in and out, keeping everything in sync
 //   music.on('cue', ({ cue }) => ...);     // fires when a cue becomes audible
 //   music.seek(12, 'loop');                // jump 12 s into the loop of the cue playing
+//   await music.loadVocals('music/theme.vocals/');  // sung lines rendered by `musicbox sing`
 //
 // Scheduling: notes are queued on the AudioContext a short lookahead in advance. A cue
 // switch happens on a musical boundary after everything already queued, so nothing has to
@@ -18,12 +19,17 @@
 // are queued, from a seeded generator: play(cue, { seed }) repeats the same music.
 // Beds (sea, wind, rain, drone) belong to the player, not to a run: they keep going across
 // cue switches and only change level.
+// Sung vocals are clips rendered ahead of time (src/vocals.js). A clip plays in place of its
+// voice's notes for the pattern it belongs to, through the voice's channel, so layers, mutes
+// and fades treat it like the voice. A clip that no longer matches the score is not used.
 
 import { compile } from './score.js';
 import { createSynth } from './synth.js';
 import { createRng, randomSeed, realize, pass } from './random.js';
+import { sungParts, partKey } from './vocals.js';
 
 export const AT = ['now', 'beat', 'bar', 'pattern', 'loop'];
+const NO_CLIPS = { list: [], vis: new Set() };
 
 // Seconds from the start of timeline `tl` to the first `at` boundary at or after `t`.
 // Never later than the end of the timeline.
@@ -79,6 +85,8 @@ export class MusicPlayer {
     this.rng = createRng(1);
     this.beds = new Map();    // bed name -> { key, def, node }
     this.bedCue = null;       // the cue whose bed levels are set
+    this.vocals = new Map();  // sung line key -> { hash, offset, buffer }
+    this.clipCache = new WeakMap();
   }
 
   static compile(text) { return compile(text); }
@@ -182,6 +190,40 @@ export class MusicPlayer {
     this.levelBeds(this.bedCue, t, fade);
   }
 
+  /**
+   * Use rendered vocals. `dir` is the score's vocals folder (song.vocals/), with vocals.json and
+   * the clips. With `opts.song`, a compiled score, only the clips that match it are fetched.
+   * Either way a clip plays only while it matches the score playing; otherwise its voice plays
+   * its instrument. Resolves to { clips, credits }.
+   */
+  async loadVocals(dir, opts = {}) {
+    const base = dir.endsWith('/') ? dir : dir + '/';
+    const res = await fetch(base + 'vocals.json', { cache: 'no-cache' });
+    if (!res.ok) throw new Error(`No vocals in ${base} (HTTP ${res.status})`);
+    const manifest = await res.json();
+    const song = opts.song || null;
+    const want = song ? new Map(sungParts(song).map(p => [p.key, p.hash])) : null;
+    const OAC = globalThis.OfflineAudioContext || globalThis.webkitOfflineAudioContext;
+    const decoder = this.ctx || new OAC(1, 1, 44100);
+    let clips = 0;
+    await Promise.all((manifest.clips || []).map(async c => {
+      if (want && want.get(c.key) !== c.hash) return;
+      const r = await fetch(base + encodeURIComponent(c.file), { cache: 'no-cache' });
+      if (!r.ok) return;
+      this.addVocal(c, await decoder.decodeAudioData(await r.arrayBuffer()));
+      clips++;
+    }));
+    return { clips, credits: manifest.credits || [] };
+  }
+  /** Add one decoded clip: `info` is its vocals.json entry ({ key, hash, offset }). */
+  addVocal(info, buffer) {
+    this.vocals.set(info.key, { hash: info.hash, offset: info.offset || 0, buffer });
+    this.clipCache = new WeakMap();
+  }
+  clearVocals() {
+    this.vocals.clear();
+    this.clipCache = new WeakMap();
+  }
   /** Silence a voice or a bed by name, or bring it back. */
   mute(voice, on = true) {
     if (on) this.muted.add(voice); else this.muted.delete(voice);
@@ -344,14 +386,17 @@ export class MusicPlayer {
     let guard = 0;
     while (this.seg && guard++ < 20000) {
       const seg = this.seg, evs = seg.tl.events;
+      this.queueClips(seg, horizon, now);
       if (seg.i < evs.length) {
         const t = seg.t0 + evs[seg.i].t;
         if (t < seg.cut) {
           if (t > horizon) break;
           if (t >= now - 0.03) {
             const ev = evs[seg.i];
-            const r = realize(ev, seg.run.song.voices[ev.v], this.rng); // musicbox: roll the dice
-            if (r) seg.run.sess.play(r.ev, Math.max(t + r.dt, now + 0.005));
+            if (!this.sung(seg, ev)) {
+              const r = realize(ev, seg.run.song.voices[ev.v], this.rng); // musicbox: roll the dice
+              if (r) seg.run.sess.play(r.ev, Math.max(t + r.dt, now + 0.005));
+            }
           }
           seg.i++;
           continue;
@@ -384,7 +429,7 @@ export class MusicPlayer {
     const run = item.run;
     if (!run.sess) this.openRun(run);
     const n = prev && prev.run === run && prev.cue === item.cue && prev.kind === item.kind ? prev.n + 1 : 1;
-    const seg = { kind: item.kind, cue: item.cue, tl: item.tl, run, t0: t0 - offset, from: t0, i: 0, cut: Infinity, next: item.after || null, fadeOut: 0, n };
+    const seg = { kind: item.kind, cue: item.cue, tl: item.tl, run, t0: t0 - offset, from: t0, clipFrom: prev ? -Infinity : t0, i: 0, ci: 0, cut: Infinity, next: item.after || null, fadeOut: 0, n };
     this.seg = seg;
     if (seg.kind !== 'via' && (!prev || prev.run !== run || prev.cue !== seg.cue || prev.kind === 'via')) this.notify(t0, 'cue', { cue: seg.cue }, seg);
     if (!prev || prev.cue !== seg.cue || prev.run !== run) this.syncBeds(run.song, seg.cue, t0, Math.max(this.opts.bedFade / 2, prev ? prev.fadeOut : this.opts.bedFade));
@@ -405,7 +450,7 @@ export class MusicPlayer {
     let i = 0;
     for (; i < evs.length && evs[i].t < offset - 1e-6; i++) {
       const ev = evs[i], v = seg.run.song.voices[ev.v];
-      if (v.drum || ev.t + ev.d < offset + 0.05) continue;
+      if (v.drum || ev.t + ev.d < offset + 0.05 || this.sung(seg, ev)) continue;
       const rest = Object.assign({}, ev, { t: offset, d: ev.t + ev.d - offset });
       delete rest.g; // a slide happened at the note's start
       const r = realize(rest, v, this.rng);
@@ -414,6 +459,47 @@ export class MusicPlayer {
     seg.i = i;
   }
 
+  // The vocal clips that play in section `sec` of `song`: [{ vi, clip }], and their voices.
+  sectionClips(song, sec) {
+    if (!this.vocals.size || !sec) return NO_CLIPS;
+    let cache = this.clipCache.get(song);
+    if (!cache) { cache = { want: new Map(sungParts(song).map(p => [p.key, p.hash])), secs: new Map() }; this.clipCache.set(song, cache); }
+    const k = sec.name + '|' + sec.trans;
+    let r = cache.secs.get(k);
+    if (!r) {
+      r = { list: [], vis: new Set() };
+      const p = song.patterns[sec.name];
+      for (const name of Object.keys((p && p.sung) || {})) {
+        const key = partKey(sec.name, sec.trans, name), clip = this.vocals.get(key);
+        const vi = song.voices.findIndex(v => v.name === name);
+        if (clip && vi >= 0 && clip.hash === cache.want.get(key)) { r.list.push({ vi, clip }); r.vis.add(vi); }
+      }
+      cache.secs.set(k, r);
+    }
+    return r;
+  }
+  // Is event `ev` of `seg` sung by a clip (so its voice's instrument stays quiet)?
+  sung(seg, ev) {
+    return this.vocals.size > 0 && this.sectionClips(seg.run.song, seg.tl.sections[ev.s]).vis.has(ev.v);
+  }
+  // Queue the clips of the sections of `seg` that start (less any lead-in) before `horizon`. A
+  // clip whose start has passed, or that began before the music started (a play or a seek),
+  // starts partway in. Following on from other music, a lead-in starts before its beat.
+  queueClips(seg, horizon, now) {
+    if (!this.vocals.size) return;
+    const secs = seg.tl.sections;
+    while (seg.ci < secs.length) {
+      const s = secs[seg.ci], start = seg.t0 + s.start;
+      if (start >= seg.cut) { seg.ci = secs.length; return; }
+      const { list } = this.sectionClips(seg.run.song, s);
+      if (start + Math.min(0, ...list.map(c => c.clip.offset)) > horizon) return;
+      for (const { vi, clip } of list) {
+        const t = start + clip.offset, at = Math.max(t, seg.clipFrom, now + 0.005);
+        if (at - t < clip.buffer.duration - 0.01) seg.run.sess.playClip(vi, clip.buffer, at, at - t);
+      }
+      seg.ci++;
+    }
+  }
   openRun(run) {
     run.sess = this.syn.session(run.song);
     this.runs.add(run);

@@ -1030,8 +1030,20 @@ function createSynth(ctx, dest, opts = {}) {
         const into = def.body ? def.body(S, input, v, fn => stops.push(fn)) : input;
         return { v, def, input, into };
       });
+      const clips = new Set(); // musicbox: sung vocal clips playing in this session
       return {
         bus, sendBus, ch,
+        // musicbox: a rendered clip (sung vocals) on voice vi, from `offset` seconds into it, at time t.
+        // It enters after the instrument's body, so the voice's vol=, layer, eq, pan and reverb apply.
+        // CLIP_LEVEL lifts a clip (about -20 dBFS) so vol=1 sits like a lead instrument at vol=1.
+        playClip(vi, buffer, t, offset = 0) {
+          const c = ch[vi]; if (!c) return;
+          const src = ctx.createBufferSource(); src.buffer = buffer;
+          const g = G(S, CLIP_LEVEL / (c.def.level || 1)); src.connect(g).connect(c.input);
+          src.onended = () => { clips.delete(src); try { g.disconnect(); } catch (e) { } };
+          clips.add(src);
+          src.start(t, offset);
+        },
         play(ev, t) {
           const c = ch[ev.v]; if (!c) return;
           try {
@@ -1054,7 +1066,11 @@ function createSynth(ctx, dest, opts = {}) {
           bus.gain.cancelScheduledValues(now); bus.gain.setTargetAtTime(0, now, fade);
           sendBus.gain.cancelScheduledValues(now); sendBus.gain.setTargetAtTime(0, now, fade);
           // musicbox: wait for long fades before disconnecting
-          setTimeout(() => { try { bus.disconnect(); sendBus.disconnect(); } catch (e) { } stops.forEach(fn => { try { fn(); } catch (e) { } }); }, 1500 + fade * 5000);
+          setTimeout(() => {
+            try { bus.disconnect(); sendBus.disconnect(); } catch (e) { }
+            stops.forEach(fn => { try { fn(); } catch (e) { } });
+            clips.forEach(src => { try { src.stop(); } catch (e) { } }); // musicbox
+          }, 1500 + fade * 5000);
         }
       };
     }
@@ -1062,6 +1078,8 @@ function createSynth(ctx, dest, opts = {}) {
 }
 
 // render a compiled song offline, scheduling in small chunks like the live player
+const CLIP_LEVEL = 1.6; // musicbox: +4 dB for sung clips, see playClip
+
 async function renderOffline(song, seconds, sampleRate = 44100, opts = {}) { // musicbox: opts.seed, opts.cue
   const ctx = new OfflineAudioContext(2, Math.ceil(seconds * sampleRate), sampleRate);
   const syn = createSynth(ctx, ctx.destination, opts);

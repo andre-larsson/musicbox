@@ -16,6 +16,11 @@ const DRUMS = ['kick', 'snare', 'rim', 'hat', 'ohat', 'ride', 'crash', 'shaker',
 // musicbox: beds are continuous sounds that run under every cue
 const BEDS = ['sea', 'wind', 'rain', 'drone'];
 const ARPS = ['up', 'down', 'updown', 'random'];
+// musicbox: the sounds of English in ARPAbet, for pronounce lines (sung lyrics)
+const ARPA_VOWELS = ['aa', 'ae', 'ah', 'ao', 'aw', 'ay', 'eh', 'er', 'ey', 'ih', 'iy', 'ow', 'oy', 'uh', 'uw'];
+const ARPABET = ARPA_VOWELS.concat(['b', 'ch', 'd', 'dh', 'f', 'g', 'hh', 'jh', 'k', 'l', 'm', 'n', 'ng', 'p', 'r', 's', 'sh', 't', 'th', 'v', 'w', 'y', 'z', 'zh']);
+// musicbox: one sung syllable: tol- -ling -a- word, with punctuation after it if you like
+const T_SYL = /^(-?)([A-Za-z']+)([,.!?;:]*)(-?)$/;
 
 const PC = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 };
 const NOTE_RE = /^([A-Ga-g])(##|bb|#|b)?([0-8])$/;
@@ -200,7 +205,7 @@ function parse(text) {
   const song = {
     title: 'Untitled', composer: '', about: '', tempo: 120, beats: 4, steps: 4, swing: 0,
     reverb: 0.3, mixEq: [], eqLines: [], master: masterDefaults(), key: null, voices: [], voiceMap: {}, patterns: {}, patternOrder: [],
-    cues: {}, cueOrder: [], transitions: [], beds: [], bedMap: {}
+    cues: {}, cueOrder: [], transitions: [], beds: [], bedMap: {}, pronounce: {}
   };
   let cur = null;
   let curCue = null;
@@ -287,7 +292,7 @@ function parse(text) {
         const name = words[1];
         if (!name || !NAME_RE.test(name)) { err(ln, 'Pattern names use letters, digits and _ (for example: pattern A2).'); cur = null; return; }
         if (song.patterns[name]) err(ln, `Pattern "${name}" is defined twice; the later one wins.`);
-        cur = { name, ln, from: null, opts: {}, raw: {}, voiceOrder: [], mute: new Set() };
+        cur = { name, ln, from: null, opts: {}, raw: {}, voiceOrder: [], mute: new Set(), lyrics: {} };
         for (let k = 2; k < words.length; k++) {
           const w = words[k];
           if (w.toLowerCase() === 'from') { cur.from = words[++k]; continue; }
@@ -332,6 +337,31 @@ function parse(text) {
         else cue.then = { name: words[1], ln };
         break;
       }
+      case 'lyrics': { // musicbox: lyrics VOICE | syl- -la-bles | ... , one bar for each bar of the voice
+        const m = /^lyrics\s+([A-Za-z_]\w*)\s*\|(.*)$/i.exec(line);
+        if (!m) { err(ln, 'Write lyrics as: lyrics VOICE | words and syl- -la-bles | … with one bar for each bar of the voice.'); break; }
+        if (!cur) { err(ln, 'Lyrics go inside a pattern, under the voice that sings them.'); break; }
+        const parts = m[2].split('|').map(s => s.trim());
+        while (parts.length && parts[parts.length - 1] === '') parts.pop();
+        const bars = [];
+        parts.forEach((b, k) => {
+          if (b === '') err(ln, `Empty bar ${k + 1} in the lyrics for "${m[1]}". Use _ for a bar with nothing sung.`);
+          else bars.push(b);
+        });
+        (cur.lyrics[m[1]] = cur.lyrics[m[1]] || []).push({ bars, ln });
+        break;
+      }
+      case 'pronounce': { // musicbox: pronounce WORD SOUNDS…, in ARPAbet, for words the dictionary doesn't know
+        const word = (words[1] || '').toLowerCase();
+        const sounds = words.slice(2).map(p => p.toLowerCase().replace(/[012]$/, ''));
+        if (!/^[a-z']+$/.test(word) || !sounds.length) { err(ln, 'Write: pronounce WORD, then its sounds in ARPAbet, like: pronounce brinelight b r ay n l ay t'); break; }
+        const bad = sounds.filter(p => !ARPABET.includes(p));
+        if (bad.length) { err(ln, `Unknown sound${bad.length > 1 ? 's' : ''} "${bad.join(' ')}" for "${word}". The ARPAbet sounds are: ${ARPABET.join(' ')}.`); break; }
+        if (!sounds.some(p => ARPA_VOWELS.includes(p))) { err(ln, `"${word}" needs at least one vowel sound (${ARPA_VOWELS.join(' ')}).`); break; }
+        if (song.pronounce[word]) err(ln, `"${word}" is pronounced twice; the later one wins.`);
+        song.pronounce[word] = sounds;
+        break;
+      }
       case 'bed': parseBed(words.slice(1), ln); break; // musicbox
       case 'beds': { // musicbox: which beds sound in this cue, and how loud
         if (!curCue) { err(ln, '"beds" goes in a cue, below its cue line. Without a beds line, a cue plays every bed.'); break; }
@@ -368,7 +398,7 @@ function parse(text) {
         break;
       }
       default:
-        err(ln, `Unknown line "${words[0]}". Lines start with a setting (title, tempo, key, voice, bed, pattern, play, loop, cue, switch…) or a voice name followed by |.`);
+        err(ln, `Unknown line "${words[0]}". Lines start with a setting (title, tempo, key, voice, bed, pattern, play, loop, cue, switch, lyrics…) or a voice name followed by |.`);
     }
   });
 
@@ -383,7 +413,7 @@ function parse(text) {
     const v = {
       name, inst: instL, drum: isDrum, vol: 0.8, pan: 0, rev: null, trans: 0, glide: 0.07,
       gate: 1, center: 62, bright: 1, att: null, rel: null, layer: 0,
-      chance: 1, jitter: 0, arp: null, rate: 1, pool: 'chord', span: 1, human: 1, eq: null, ln // musicbox
+      chance: 1, jitter: 0, arp: null, rate: 1, pool: 'chord', span: 1, human: 1, eq: null, color: null, formant: 0, ln // musicbox
     };
     for (const opt of w.slice(2)) {
       const kv = /^(\w+)=(.+)$/.exec(opt);
@@ -414,6 +444,9 @@ function parse(text) {
           else v.arp = a;
           break;
         }
+        // musicbox: sung voices: the voicebank's voice color, and the formant shift (below 0 is deeper)
+        case 'color': if (/^[A-Za-z_]\w*$/.test(val)) v.color = val.toLowerCase(); else err(ln, `color= takes a name, like color=root; got "${val}".`); break;
+        case 'formant': v.formant = num(val, -1, 1, 0); break;
         case 'rate': v.rate = Math.round(num(val, 1, 48, 1)); break;
         case 'span': v.span = Math.round(num(val, 1, 4, 1)); break;
         case 'pool': {
@@ -753,6 +786,68 @@ function parseHarmonyBars(bars, barSteps, ctx) {
   return out;
 }
 
+// musicbox: lyrics. Each bar holds one item for each note that starts in that bar of the voice:
+// a word, a syllable of a longer word (tol- -ling, be- -yond, mo- -ment- -ous), ~ to hold the
+// syllable before over this note, or _ for a note that isn't sung. A bar with no notes is _.
+// Returns the sung notes in order, { step, len, midi, syl, kind, word } where kind is single,
+// begin, middle, end or hold, and the words ({ text, syllables }).
+function parseLyrics(bars, events, barSteps, voice, ctx) {
+  const notes = [], words = [];
+  const evs = events.slice().sort((a, b) => a.step - b.step);
+  const nBars = Math.max(bars.length, ...evs.map(e => Math.floor(e.step / barSteps) + 1));
+  const s = n => (n === 1 ? '' : 's');
+  let open = null, prev = null, lastEv = null, lastUnsung = false;
+  for (let bi = 0; bi < nBars; bi++) {
+    const where = `bar ${bi + 1} of the lyrics for "${voice.name}" in pattern ${ctx.pattern}`;
+    const Where = where[0].toUpperCase() + where.slice(1);
+    const inBar = evs.filter(e => e.step >= bi * barSteps && e.step < (bi + 1) * barSteps);
+    if (bi >= bars.length) {
+      if (inBar.length) ctx.err(`Bar ${bi + 1} of "${voice.name}" in pattern ${ctx.pattern} has notes, but its lyrics stop at bar ${bars.length}. Add a bar with a syllable for each note, or _ for notes that aren't sung.`);
+      continue;
+    }
+    const toks = bars[bi].trim().split(/\s+/);
+    if (toks.length === 1 && toks[0] === '_' && !inBar.length) continue;
+    if (toks.length !== inBar.length) {
+      ctx.err(`${Where} has ${toks.length} item${s(toks.length)}, but ${inBar.length} note${s(inBar.length)} start${inBar.length === 1 ? 's' : ''} in that bar. Give each note one: a word, a syllable (tol- -ling), ~ to hold the syllable before, or _ for a note that isn't sung.`);
+      open = null; prev = null; lastEv = inBar[inBar.length - 1] || lastEv; lastUnsung = false;
+      continue;
+    }
+    toks.forEach((tok, k) => {
+      const e = inBar[k];
+      if ((lastEv && lastEv.step + lastEv.len < e.step) || lastUnsung) {
+        if (open) { ctx.err(`In ${where}, a rest or an unsung note cuts the word "${open.text}-" before its next syllable. Keep a word's syllables on notes that follow each other.`); open = null; }
+        prev = null;
+      }
+      lastEv = e; lastUnsung = tok === '_';
+      if (tok === '_') {
+        if (open) { ctx.err(`In ${where}, the word "${open.text}-" isn't finished before a note that isn't sung.`); open = null; }
+        prev = null;
+        return;
+      }
+      if (e.pick || e.arp) { ctx.err(`${Where} sings a random note. Sung notes are rendered ahead of time, so write them out.`); return; }
+      if (e.notes.length !== 1) { ctx.err(`${Where} sings a chord. A voice sings one note at a time.`); return; }
+      if (tok === '~') {
+        if (!prev) { ctx.err(`In ${where}, ~ holds the syllable before it over this note, but no syllable comes right before it.`); return; }
+        prev = { step: e.step, len: e.len, midi: e.notes[0], syl: prev.syl, kind: 'hold', word: prev.word };
+        notes.push(prev);
+        return;
+      }
+      const m = T_SYL.exec(tok);
+      if (!m) { ctx.err(`Can't read "${tok}" in ${where}. Write words with letters and apostrophes, split long words into syl- -la- -bles, ~ to hold a syllable, or _ for a note that isn't sung.`); return; }
+      const lead = m[1] === '-', trail = m[4] === '-';
+      if (lead && !open) { ctx.err(`"${tok}" in ${where} continues a word, but no word was started before it. End the syllable before with a hyphen: tol- -ling.`); return; }
+      if (!lead && open) { ctx.err(`In ${where}, the word "${open.text}-" isn't finished: its next syllable starts with a hyphen, like -${m[2]}.`); open = null; }
+      let wi;
+      if (lead) { wi = words.indexOf(open); open.text += m[2].toLowerCase(); open.syllables++; if (!trail) open = null; }
+      else { const w = { text: m[2].toLowerCase(), syllables: 1 }; words.push(w); wi = words.length - 1; if (trail) open = w; }
+      prev = { step: e.step, len: e.len, midi: e.notes[0], syl: m[2], kind: lead ? (trail ? 'middle' : 'end') : (trail ? 'begin' : 'single'), word: wi };
+      notes.push(prev);
+    });
+  }
+  if (open) ctx.err(`The word "${open.text}-" in the lyrics for "${voice.name}" in pattern ${ctx.pattern} isn't finished: its last syllable is missing.`);
+  return { notes, words };
+}
+
 /* ---------------------------------------------------------------- compile */
 function compile(text) {
   const { song, errors, warnings } = parse(text);
@@ -764,19 +859,21 @@ function compile(text) {
     if (resolved[name]) return resolved[name];
     const p = song.patterns[name];
     if (!p) return null;
-    let raw = {}, opts = {}, order = [], mute = new Set();
+    let raw = {}, opts = {}, order = [], mute = new Set(), lyrics = {};
     if (p.from) {
       if (stack.includes(p.from)) { err(p.ln, `Pattern "${name}" builds on itself through "from".`); }
       else {
         const base = resolve(p.from, stack.concat(name));
         if (!base) err(p.ln, `Pattern "${name}" builds on "${p.from}", which doesn't exist.`);
-        else { raw = Object.assign({}, base.raw); opts = Object.assign({}, base.opts); order = base.order.slice(); mute = new Set(base.mute); }
+        else { raw = Object.assign({}, base.raw); opts = Object.assign({}, base.opts); order = base.order.slice(); mute = new Set(base.mute); lyrics = Object.assign({}, base.lyrics); }
       }
     }
-    for (const v of p.voiceOrder) { raw[v] = p.raw[v]; mute.delete(v); if (!order.includes(v)) order.push(v); }
+    // musicbox: new notes for a voice drop the lyrics it inherited, unless the pattern gives new ones
+    for (const v of p.voiceOrder) { raw[v] = p.raw[v]; mute.delete(v); if (!order.includes(v)) order.push(v); delete lyrics[v]; }
+    Object.assign(lyrics, p.lyrics);
     p.mute.forEach(v => mute.add(v));
     Object.assign(opts, p.opts);
-    return (resolved[name] = { name, ln: p.ln, raw, opts, order, mute });
+    return (resolved[name] = { name, ln: p.ln, raw, opts, order, mute, lyrics });
   }
 
   const compiled = {};
@@ -830,6 +927,19 @@ function compile(text) {
       barCounts[vName] = { bars: bars.length, ln: lines[0].ln };
       nBars = Math.max(nBars, bars.length);
     }
+    // musicbox: lyrics turn a voice's notes into sung syllables
+    const sung = {};
+    for (const vName in r.lyrics) {
+      const lines = r.lyrics[vName];
+      const voice = song.voiceMap[vName];
+      if (!voice) { err(lines[0].ln, `There are lyrics for "${vName}", but it isn't a voice. Declare it first: voice ${vName} INSTRUMENT`); continue; }
+      if (r.mute.has(vName)) continue;
+      if (voice.drum) { err(lines[0].ln, `"${vName}" is a drum (${voice.inst}), so it can't sing.`); continue; }
+      if (!perVoice[vName]) { err(lines[0].ln, `There are lyrics for "${vName}" in pattern ${name}, but it has no notes there.`); continue; }
+      if (voice.arp) { err(lines[0].ln, `"${vName}" has arp=, so it can't sing: the arpeggiator picks its notes as it plays.`); continue; }
+      if (voice.chance < 1) { err(lines[0].ln, `"${vName}" has chance=, so it can't sing: sung notes are rendered ahead of time and always play.`); continue; }
+      sung[vName] = parseLyrics([].concat(...lines.map(l => l.bars)), perVoice[vName], barSteps, voice, ctxFor(lines));
+    }
     if (!nBars) err(r.ln, `Pattern "${name}" has no music lines.`);
     // musicbox: a short part is usually a mistake, so say so
     for (const vName in barCounts) {
@@ -837,7 +947,7 @@ function compile(text) {
       if (n < nBars) warn(barCounts[vName].ln, `"${vName}" has ${n} bar${n === 1 ? '' : 's'} in pattern ${name}, but the pattern is ${nBars} bars long, so it's silent for the last ${nBars - n}. Fill the gap with _ bars if that's intended.`);
     }
     return (compiled[name] = {
-      name, ln: r.ln, tempo, beats, steps, swing, key, barSteps, bars: Math.max(1, nBars), perVoice, harmony, barCounts
+      name, ln: r.ln, tempo, beats, steps, swing, key, barSteps, bars: Math.max(1, nBars), perVoice, harmony, barCounts, sung
     });
   }
 
@@ -954,6 +1064,9 @@ function compile(text) {
   for (const tr of song.transitions) if (tr.via) used.add(tr.via.name);
   for (const n of song.patternOrder) if (song.patterns[n].from) used.add(song.patterns[n].from);
   for (const n of song.patternOrder) if (!used.has(n)) warn(song.patterns[n].ln, `Pattern "${n}" is never played. Add it to a play or loop line, or use it as a via.`);
+  // musicbox: color= and formant= only change sung voices
+  const sings = new Set(Object.values(compiled).flatMap(p => p ? Object.keys(p.sung) : []));
+  for (const v of voices) if ((v.color || v.formant) && !sings.has(v.name)) warn(v.ln, `"${v.name}" has color= or formant=, which only change a voice with lyrics.`);
 
   errors.sort((a, b) => a.line - b.line);
   warnings.sort((a, b) => a.line - b.line);
@@ -962,11 +1075,11 @@ function compile(text) {
     beats: song.beats, steps: song.steps, reverb: song.reverb, mixEq: song.mixEq, master: song.master, key: song.key,
     voices, intro: cues[defaultCue].intro, loop: cues[defaultCue].loop,
     cues, cueOrder: song.cueOrder.slice(), defaultCue, transitions, beds: song.beds,
-    patterns: compiled, errors, warnings, patternCount: song.patternOrder.length
+    patterns: compiled, errors, warnings, patternCount: song.patternOrder.length, pronounce: song.pronounce
   };
 }
 
 export {
   parse, compile, masterDefaults, noteToMidi, chordToMidis, chordInfo, parseKey, transposeChord, assemble, scaleNotes,
-  MELODIC, DRUMS, BEDS, ARPS, CHORDS, MODES, MODE_OFFSET // musicbox: MODE_OFFSET for the MusicXML key signature
+  MELODIC, DRUMS, BEDS, ARPS, CHORDS, MODES, MODE_OFFSET, ARPABET, ARPA_VOWELS // musicbox: MODE_OFFSET for MusicXML, ARPABET for lyrics
 };

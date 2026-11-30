@@ -9,7 +9,7 @@ import http from 'node:http';
 import { createReadStream, statSync, watch } from 'node:fs';
 import { join, normalize, extname, sep, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { listScores } from './list-scores.js';
+import { listScores, listSung } from './list-scores.js';
 
 const si = process.argv.indexOf('--static');
 const staticDir = si > 1 ? process.argv[si + 1] : null;
@@ -22,15 +22,17 @@ const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8',
   '.scrim': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8',
-  '.txt': 'text/plain; charset=utf-8', '.svg': 'image/svg+xml'
+  '.txt': 'text/plain; charset=utf-8', '.svg': 'image/svg+xml', '.ogg': 'audio/ogg'
 };
 
 const clients = new Set();
 const pending = new Map();
 if (!staticDir) try {
   watch(scoresDir, { recursive: true }, (_ev, file) => {
-    if (!file || !String(file).endsWith('.scrim')) return;
-    const rel = 'scores/' + String(file).split(sep).join('/');
+    // a score, or the vocals.json `musicbox sing` writes next to one (it reloads the score)
+    const name = file ? String(file).split(sep).join('/').replace(/\.vocals\/vocals\.json$/, '.scrim') : '';
+    if (!name.endsWith('.scrim')) return;
+    const rel = 'scores/' + name;
     clearTimeout(pending.get(rel));
     // editors often write a file in several steps; wait for it to settle
     pending.set(rel, setTimeout(() => {
@@ -51,6 +53,11 @@ const server = http.createServer((req, res) => {
   if (path === '/__scores' && !staticDir) {
     res.writeHead(200, { 'Content-Type': TYPES['.json'], 'Cache-Control': 'no-store' });
     res.end(JSON.stringify(listScores(root)));
+    return;
+  }
+  if (path === '/__sung' && !staticDir) {
+    res.writeHead(200, { 'Content-Type': TYPES['.json'], 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify(listSung(root)));
     return;
   }
   if (path === '/__watch' && !staticDir) {

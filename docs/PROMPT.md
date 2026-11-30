@@ -10,6 +10,7 @@ The most common mistake is a bar with the wrong number of steps. Count every bar
 
 - **In this repository:** write the score to `scores/<set>/<name>.scrim`, then run `npm run check -- <file>`. Fix every error, act on the warnings, and read the analysis before you call the score done. The user listens in the editor (`npm run dev`).
 - **In another project:** check with `npx -y github:andre-larsson/musicbox check FILE.scrim`, then give the user a link that opens the score in the online editor, ready to play: `npx -y github:andre-larsson/musicbox link FILE.scrim`. If the user sends a link back with edits, `link --decode LINK` prints its score.
+- **Sung lines:** after writing or changing lyrics, render them with `musicbox sing FILE.scrim` (see Lyrics). `musicbox check` says which sung lines aren't rendered yet.
 - **In a chat:** reply with one complete score in a single fenced code block, followed by no more than a couple of sentences. If error messages are pasted back, fix the lines they point to and reply with the whole corrected score.
 
 The editor's **Open** button accepts a score file or pasted score text, including one Markdown code block. Include the `title`, and `composer` and `about` when useful; the editor reads these from the score. Imported scores and subsequent edits save in the browser. **Copy link** shares the complete score with its edits.
@@ -21,7 +22,7 @@ Use only the keywords, instruments, chord names and symbols described here.
 1. **Brief.** Settle the scene, the mood, the tempo, and the key and mode. Decide how the game will use the music: which cues it needs, what each layer adds, and how cues hand over to each other.
 2. **Form.** Each cue gets a short intro that plays once, then a loop of 16 to 48 bars built from two to four patterns, so the music develops before it repeats. The end of a loop must lead back smoothly to its start.
 3. **Harmony first.** Write the `harmony` line of every pattern before any notes. The bass usually plays chord roots on the strong beats.
-4. **Motif.** Write a one- or two-bar idea and develop it: repeat it, sequence it, invert it, extend it. Put chord tones on strong beats and passing notes between them.
+4. **Motif.** Write a one- or two-bar idea and develop it: repeat it, sequence it, invert it, extend it. Put chord tones on strong beats and passing notes between them. If the melody is sung, write the words with it, stressed syllables on strong beats (see Lyrics).
 5. **Parts.** Write the bass, then the drums, then the accompaniment (`[*]` follows the harmony line), then counter-lines.
 6. **Layers.** Layer 0 must sound complete by itself, because it's what plays at the lowest intensity. Each higher layer adds energy: percussion, arpeggios, countermelodies. A voice's layer applies in every cue.
 7. **Variation.** Music that plays for a long time, such as ambient or exploration cues, shouldn't repeat note for note. Let the player vary it: random notes, notes that only sometimes play, and patterns picked at random (see Random parts). Add a bed (sea, wind, rain or a drone) for a continuous background.
@@ -30,7 +31,7 @@ Use only the keywords, instruments, chord names and symbols described here.
 
 ## Finish and hand over
 
-- Deliver a complete `.scrim` score, with every voice, bed, pattern and cue it uses. Do not leave placeholders or depend on external audio files.
+- Deliver a complete `.scrim` score, with every voice, bed, pattern and cue it uses. Do not leave placeholders or depend on external audio files. The one exception is sung vocals, which `musicbox sing` renders next to the score.
 - Run the checker until there are no errors. Review warnings and analysis findings: instrument ranges, strong-beat non-chord notes, random choices that rub against the harmony, and notes outside the key. Keep a finding only when it is musically deliberate.
 - Give the user a listen link from `musicbox link` and ask them to try every cue and intensity level. Describe what each layer adds. Do not claim to have heard the result unless you actually listened; successful checks do not establish that the music sounds good.
 - When the user gives listening notes, revise one pattern at a time. Keep the rest of the score and the agreed brief intact.
@@ -41,7 +42,7 @@ A score is read from top to bottom, one statement per line, in this order:
 
 1. Settings for the whole song
 2. `bed` lines (optional) and `voice` lines, declaring each part and its instrument
-3. `pattern` blocks: a pattern line followed by its music lines
+3. `pattern` blocks: a pattern line followed by its music lines (and `lyrics` lines for voices that sing)
 4. The arrangement: `cue`, `play`, `loop`, `then`, `beds` and `switch` lines (always last)
 
 A `#` at the start of a word begins a comment that runs to the end of the line. `F#4` is still a note because its `#` is inside a word. Blank lines are ignored.
@@ -101,6 +102,8 @@ Voice options:
 - `rate=2` the arpeggio plays one note every this many steps (default 1)
 - `span=2` the arpeggio covers this many octaves, 1 to 4 (default 1)
 - `pool=scale` the arpeggio uses the key's notes from the chord's lowest note up an octave, instead of the chord's notes (default `chord`)
+- `formant=-0.5` for a voice that sings (see Lyrics): shifts the singer's timbre, -1 (deeper, darker) to 1 (default 0)
+- `color=root` for a voice that sings: the singer's voice color, `root`, `fragrance` or `nectar` (default `root`)
 
 Melodic instruments:
 
@@ -285,6 +288,47 @@ bed NAME INSTRUMENT key=value ...
 - Options: `vol=` (default 0.8, which sits under the music), `pan=`, `rev=`, `layer=` (as for voices), `bright=` (0.1 to 4), `swell=` (seconds per slow rise and fall), and `note=D2` for a drone.
 - Bed names share the voice names' rules, and a bed can't have the same name as a voice.
 - A cue's `beds` line chooses its beds; without one, a cue plays every bed. Bed levels change over the switch's fade, and over at least one second.
+
+## Lyrics
+
+A voice sings when a pattern gives it lyrics: a `lyrics` line, under the voice's music line, with one item for each note that starts in the bar, in order. Rests take nothing.
+
+- `bell` a word on one note.
+- `tol- -ling` a longer word, one syllable per note: hyphens join the syllables (`be- -neath`, `mo- -men- -tous`). Punctuation after a word is allowed: `stone,`.
+- `~` holds the syllable before it over this note, sliding to its pitch (a melisma): `bell ~`.
+- `_` leaves this note unsung. A bar with no notes in it is `_` too.
+
+```scrim
+title Lyrics example
+tempo 76
+beats 2
+steps 3
+key A minor
+voice singer choir vol=1 rev=0.15
+voice harp   harp  vol=0.5 center=E4
+
+pattern verse
+harmony       | Am | Dm | F | E |
+singer        | .:3 E5:3 | F5:4 E5:2 | C5:3 A4:3 | B4:6 |
+lyrics singer | the | bells ~ | toll for | home |
+harp          | [*]:6 | % | % | % |
+
+loop verse
+```
+
+- A sung voice sings one note at a time: no chords, random notes, `arp=` or `chance=`. A word can't be split by a rest.
+- `pattern B from A` keeps A's lyrics, unless B gives the voice new notes.
+- Words are pronounced as in the CMU Pronouncing Dictionary (American English). Spell out names, made-up words and words with two pronunciations in ARPAbet, at the top of the score: `pronounce brinelight b r ay n l ay t`, `pronounce read r iy d`. The sounds are the vowels `aa ae ah ao aw ay eh er ey ih iy ow oy uh uw` and the consonants `b ch d dh f g hh jh k l m n ng p r s sh t th v w y z zh`.
+- `musicbox sing FILE.scrim` renders each sung line to an audio clip in `FILE.vocals/`, next to the score, with a DiffSinger voice (Hoshino Hanami, a female voice). Until a line is rendered, and after it changes, the voice's own instrument plays its notes as a guide, so give a sung voice an instrument near its range, such as `choir` or `voices`. `musicbox check` lists the lines that need rendering. With `formant=-0.5` to `-1` and the melody an octave lower, the voice sounds lower and darker.
+- The game ships the `FILE.vocals/` folder with the score, and credits the voice: `vocals.json` lists the credit lines.
+
+Words that come through:
+
+- Put stressed syllables on strong beats and longer notes, and unstressed ones (the, a, -ing) on weak beats and short notes.
+- One syllable per note is clearest. Keep holds (`~`) for the ends of phrases.
+- The higher the note, the harder vowels are to tell apart. Put the words that matter in the middle of the range, and give the high notes open vowels (ah, oh).
+- Listen for words that run together: "tide and stone" is heard as "Titanstone". Rewrite a phrase where one word's last sound slides into the next word.
+- Keep the singer forward: `vol=1` and little reverb (`rev=0.1` to `0.2`), with the accompaniment quieter or out of the singer's range while it sings.
 
 ## Count every bar before you finish
 

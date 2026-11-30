@@ -3,6 +3,7 @@
 // analysis report. Exits with status 1 if any score has errors.
 // musicbox link: print a link that opens a score in the editor, or read the score in a link.
 // musicbox musicxml: write a cue's melodic voices as MusicXML.
+// musicbox sing: render a score's lyrics to vocal clips (bin/sing.js).
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
@@ -10,6 +11,8 @@ import { compile } from '../src/score.js';
 import { analyze } from '../src/analyze.js';
 import { EDITOR_URL, scoreCode } from '../src/link.js';
 import { toMusicXML } from '../src/musicxml.js';
+import { vocalsStatus, vocalsDir } from '../src/vocals.js';
+import { sing, readManifest } from './sing.js';
 
 const USAGE = `Usage:
   musicbox check [--json] [--quiet] FILE.scrim...
@@ -27,7 +30,13 @@ const USAGE = `Usage:
       --cue     the cue to write (default: the score's first cue): its intro, then its loop once
       --voice   only these voices (default: every melodic voice that plays in the cue)
       --seed    the dice for random notes and pattern choices (default 1)
-      --out     the file to write`;
+      --out     the file to write
+  musicbox sing [--force] [--cpu] FILE.scrim
+      Render the score's lyrics to vocal clips in FILE.vocals/, which the player plays in place
+      of the sung voices' notes. Renders only the lines that changed. The first run sets up a
+      Python environment and downloads the voice (about 600 MB) into ~/.cache/musicbox.
+      --force   render every line again
+      --cpu     don't use the GPU`;
 
 const args = process.argv.slice(2);
 const cmd = args.shift();
@@ -84,6 +93,12 @@ if (cmd === 'musicxml') {
   console.log(`${o.out}: cue ${out.cue}, ${out.measures} bars, parts ${out.parts.join(', ')}`);
   process.exit(0);
 }
+if (cmd === 'sing') {
+  const bad = args.filter(a => a.startsWith('--') && !['--force', '--cpu'].includes(a));
+  const rest = args.filter(a => !a.startsWith('--'));
+  if (bad.length || rest.length !== 1) { console.error(bad.length ? `Unknown option ${bad[0]}\n\n${USAGE}` : USAGE); process.exit(2); }
+  process.exit(sing(rest[0], { force: args.includes('--force'), cpu: args.includes('--cpu') }));
+}
 const flags = new Set(args.filter(a => a.startsWith('--')));
 const files = args.filter(a => !a.startsWith('--'));
 for (const f of flags) if (!['--json', '--quiet'].includes(f)) { console.error(`Unknown option ${f}\n\n${USAGE}`); process.exit(2); }
@@ -97,8 +112,13 @@ for (const file of files) {
   const song = compile(text);
   if (song.errors.length) failed = true;
   const report = song.errors.length ? null : analyze(song);
+  // musicbox: sung lines, and whether their vocals are rendered for this version of the score
+  const vocals = song.errors.length ? null : vocalsStatus(song, readManifest(vocalsDir(file)));
+  const sungLine = vocals && (vocals.ready.length + vocals.missing.length) ? `Vocals: ${vocals.ready.length} of ${vocals.ready.length + vocals.missing.length} sung lines rendered` +
+    (vocals.missing.length ? `; not rendered or out of date: ${vocals.missing.map(p => p.key).join(', ')} (musicbox sing ${file})` : '') : null;
   if (flags.has('--json')) {
-    results.push({ file, errors: song.errors, warnings: song.warnings, findings: report && report.findings });
+    results.push({ file, errors: song.errors, warnings: song.warnings, findings: report && report.findings,
+      vocals: vocals && { ready: vocals.ready.map(p => p.key), missing: vocals.missing.map(p => p.key) } });
     continue;
   }
   for (const e of song.errors) console.log(`${file}:${e.line}: error: ${e.msg}`);
@@ -106,6 +126,7 @@ for (const file of files) {
   if (song.errors.length) { console.log(`${file}: ${song.errors.length} error${song.errors.length === 1 ? '' : 's'}`); continue; }
   if (!flags.has('--quiet')) console.log(`${files.length > 1 ? '\n== ' + file + '\n' : ''}${report.text}`);
   else if (!song.warnings.length) console.log(`${file}: ok`);
+  if (sungLine) console.log(sungLine);
 }
 if (flags.has('--json')) console.log(JSON.stringify(results, null, 2));
 process.exit(failed ? 1 : 0);

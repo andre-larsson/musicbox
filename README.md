@@ -127,6 +127,40 @@ npx -y github:andre-larsson/musicbox link --decode 'https://…'     # the score
 
 In the editor, **Copy link** makes a link to the score as it stands, including your edits, so you can send changes back to the agent.
 
+## Sung vocals
+
+A voice can sing. Give it lyrics in a pattern, one syllable per note ([docs/PROMPT.md](docs/PROMPT.md#lyrics) has the details):
+
+```
+singer        | .:3 E5:3 | F5:4 E5:2 | C5:3 A4:3 | B4:6 |
+lyrics singer | the | bells ~ | toll for | home |
+```
+
+Then render the sung lines:
+
+```sh
+musicbox sing music/theme.scrim     # writes music/theme.vocals/: an Ogg clip per sung line, and vocals.json
+```
+
+The player plays each clip in place of its voice's notes, through the voice's channel, so its layer, level, eq and reverb still apply. A game loads them after the score:
+
+```js
+music.load(scoreText);
+await music.loadVocals('music/theme.vocals/');
+```
+
+Only clips that match the score play. Until a line is rendered, or after it changes, the voice's own instrument plays the notes as a guide. `musicbox check` lists the lines that need rendering, and `musicbox sing` renders only those. The editor plays the vocals of scores in this repository. MusicXML exports carry the lyrics too.
+
+`musicbox sing` needs Python 3.9 or later. The first run sets up a Python environment in `~/.cache/musicbox` (or `$MUSICBOX_CACHE`) and downloads the voice, the vocoder and the CMU Pronouncing Dictionary, about 600 MB, each checked against a pinned SHA-256. It renders on an NVIDIA GPU when there is one, and otherwise on the CPU, more slowly. The rendering follows OpenUtau's DiffSinger pipeline.
+
+**The voice and its licence.** The singer is [Hoshino Hanami -LoveSong- AI for DiffSinger](https://github.com/lottev1991/LotteV-Voicebank-Update-Repo) by Lotte V, a female English voice, released under CC BY 4.0. The audio goes through the [Potluck vocoder](https://github.com/mrtigermeat/potluck-vocoder) by tigermeat, whose licence allows commercial use with DiffSinger models. Both allow vocals in commercial and free games, with credit. Put these lines in the game's credits (each `vocals.json` lists them too):
+
+> Vocals: Hoshino Hanami -LoveSong- AI for DiffSinger by Lotte V (https://lottev.moe), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+>
+> Vocoder: Potluck Vocoder by tigermeat (https://github.com/mrtigermeat/potluck-vocoder)
+
+Ship the rendered clips, not the voicebank: its terms don't allow reuploading or selling its files. Hanami's terms also rule out political and hateful uses.
+
 ## MusicXML export
 
 `musicbox musicxml` writes one cue as MusicXML, for a notation program or a singing synthesizer such as OpenUtau:
@@ -145,11 +179,14 @@ src/synth.js     Web Audio instruments and effects
 src/player.js    runtime player: scheduling, cues, transitions, layers, beds, events
 src/random.js    seeded dice: random notes, chance, jitter, pattern choices
 src/analyze.js   text report used by the checker and the editor
-bin/musicbox.js  `musicbox check`, `musicbox link` and `musicbox musicxml`
+bin/musicbox.js  `musicbox check`, `musicbox link`, `musicbox musicxml` and `musicbox sing`
+bin/sing.js      `musicbox sing`: what needs rendering, the Python environment, vocals.json
+bin/sing.py      the singing renderer (DiffSinger with onnxruntime)
 bin/serve.js     dev server with live reload; --static serves a build
 bin/build.js     builds the static site into dist/
 src/link.js      listen links: a score inside a URL
 src/musicxml.js  MusicXML export of a cue's melodic voices
+src/vocals.js    sung lines and the hashes that match rendered clips to a score
 editor/          the editor page
 scores/demo/     Brinelight's game score and musicbox feature demos
 test/fixtures/   upstream Scrimshaw examples for compatibility checks

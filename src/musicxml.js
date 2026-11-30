@@ -3,6 +3,7 @@
 // sounding pitch, written as the score is written rather than as one playthrough sounds:
 // chance= and jitter= are left out, gate= doesn't shorten notes, and swing is played straight.
 // Random {…} notes and {B C} pattern choices are rolled once, with a seed. Drums are left out.
+// Sung voices carry their lyrics: one syllable per note, and a held syllable (~) as a slur.
 //
 // The output suits OpenUtau's importer, which reads score-partwise only, takes tempo from
 // <sound tempo> (quarter notes per minute), merges notes joined by <tie>, and crashes on notes
@@ -101,19 +102,29 @@ export function toMusicXML(song, opts = {}) {
     const out = [];
     sections.forEach((sec, i) => {
       const p = song.patterns[sec.name], sd = stepDiv(meters[i]), total = p.bars * p.barSteps;
+      const sung = p.sung && p.sung[v.name] ? new Map(p.sung[v.name].notes.map(n => [n.step, n])) : null;
       for (const e of p.perVoice[v.name] || []) {
         if (e.step >= total) continue;
         const ms = e.pick ? e.pick[Math.floor(rng() * e.pick.length)] : e.notes;
         if (!ms || !ms.length) continue;
         out.push({
           start: secStart[i] + e.step * sd, end: secStart[i] + Math.min(total, e.step + e.len) * sd,
-          m: [...new Set(ms.map(n => n + v.trans + sec.trans))].sort((a, b) => a - b)
+          m: [...new Set(ms.map(n => n + v.trans + sec.trans))].sort((a, b) => a - b),
+          lyric: sung ? sung.get(e.step) || null : null
         });
       }
     });
     out.sort((a, b) => a.start - b.start);
     for (let k = 0; k + 1 < out.length; k++) if (out[k].end > out[k + 1].start) out[k].end = out[k + 1].start;
-    return out.filter(n => n.end > n.start);
+    const kept = out.filter(n => n.end > n.start);
+    // a held syllable (~) is a slur from the syllable's note to the last note that holds it
+    kept.forEach((n, k) => {
+      if (!n.lyric || n.lyric.kind !== 'hold') return;
+      const before = kept[k - 1], after = kept[k + 1];
+      if (before && before.lyric && !before.slur) before.slur = 'start';
+      n.slur = after && after.lyric && after.lyric.kind === 'hold' ? 'continue' : 'stop';
+    });
+    return kept;
   }
   const parts = [];
   for (const v of asked || melodic) {
@@ -152,8 +163,12 @@ export function toMusicXML(song, opts = {}) {
     ps.forEach((c, k) => {
       const stop = k > 0 || s > n.start, start = k < ps.length - 1 || e < n.end;
       const ties = (stop ? '<tie type="stop"/>' : '') + (start ? '<tie type="start"/>' : '');
-      const tied = stop || start ? `<notations>${stop ? '<tied type="stop"/>' : ''}${start ? '<tied type="start"/>' : ''}</notations>` : '';
-      n.m.forEach((midi, j) => out.push(`<note>${j ? '<chord/>' : ''}${pitchXml(midi, spell)}<duration>${c}</duration>${ties}<voice>1</voice>${typeXml(c)}${tied}</note>`));
+      // lyrics and slurs go on a note's first piece only; the tied pieces carry on from it
+      const first = k === 0 && s === n.start, L = first && n.lyric;
+      const slur = first && n.slur ? `<slur type="${n.slur}" number="1"/>` : '';
+      const tied = stop || start || slur ? `<notations>${stop ? '<tied type="stop"/>' : ''}${start ? '<tied type="start"/>' : ''}${slur}</notations>` : '';
+      const lyric = L && L.kind !== 'hold' ? `<lyric number="1"><syllabic>${L.kind}</syllabic><text>${esc(L.syl)}</text></lyric>` : '';
+      n.m.forEach((midi, j) => out.push(`<note>${j ? '<chord/>' : ''}${pitchXml(midi, spell)}<duration>${c}</duration>${ties}<voice>1</voice>${typeXml(c)}${tied}${lyric}</note>`));
     });
     return out;
   }

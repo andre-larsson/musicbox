@@ -968,5 +968,5 @@ function compile(text) {
 
 export {
   parse, compile, masterDefaults, noteToMidi, chordToMidis, chordInfo, parseKey, transposeChord, assemble, scaleNotes,
-  MELODIC, DRUMS, BEDS, ARPS, CHORDS, MODES
+  MELODIC, DRUMS, BEDS, ARPS, CHORDS, MODES, MODE_OFFSET // musicbox: MODE_OFFSET for the MusicXML key signature
 };

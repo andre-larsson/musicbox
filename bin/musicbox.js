@@ -2,12 +2,14 @@
 // musicbox check: compile scores, print errors and warnings with line numbers, then an
 // analysis report. Exits with status 1 if any score has errors.
 // musicbox link: print a link that opens a score in the editor, or read the score in a link.
+// musicbox musicxml: write a cue's melodic voices as MusicXML.
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { compile } from '../src/score.js';
 import { analyze } from '../src/analyze.js';
 import { EDITOR_URL, scoreCode } from '../src/link.js';
+import { toMusicXML } from '../src/musicxml.js';
 
 const USAGE = `Usage:
   musicbox check [--json] [--quiet] FILE.scrim...
@@ -18,7 +20,14 @@ const USAGE = `Usage:
       Print a link that opens the score in the editor, ready to play.
       --base    the editor to link to (default ${EDITOR_URL})
   musicbox link --decode LINK
-      Print the score inside a link (for edits made in the editor).`;
+      Print the score inside a link (for edits made in the editor).
+  musicbox musicxml [--cue NAME] [--voice NAME,...] [--seed N] [--out FILE.musicxml] FILE.scrim
+      Write a cue's melodic voices as MusicXML, one part per voice, for notation programs
+      and singing synthesizers such as OpenUtau. Prints it unless --out is given.
+      --cue     the cue to write (default: the score's first cue): its intro, then its loop once
+      --voice   only these voices (default: every melodic voice that plays in the cue)
+      --seed    the dice for random notes and pattern choices (default 1)
+      --out     the file to write`;
 
 const args = process.argv.slice(2);
 const cmd = args.shift();
@@ -44,6 +53,35 @@ if (cmd === 'link') {
     process.exit(1);
   }
   console.log(base.replace(/#.*$/, '') + '#score=' + deflateRawSync(Buffer.from(text, 'utf8'), { level: 9 }).toString('base64url'));
+  process.exit(0);
+}
+if (cmd === 'musicxml') {
+  const o = {}, rest = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (['--cue', '--voice', '--seed', '--out'].includes(a)) {
+      if (args[i + 1] == null) { console.error(`${a} needs a value.\n\n${USAGE}`); process.exit(2); }
+      o[a.slice(2)] = args[++i];
+    } else if (a.startsWith('--')) { console.error(`Unknown option ${a}\n\n${USAGE}`); process.exit(2); }
+    else rest.push(a);
+  }
+  if (rest.length !== 1) { console.error(USAGE); process.exit(2); }
+  if (o.seed != null && !/^\d+$/.test(o.seed)) { console.error('--seed takes a whole number, like --seed 7.'); process.exit(2); }
+  let text;
+  try { text = readFileSync(rest[0], 'utf8'); } catch (e) { console.error(`${rest[0]}: can't read: ${e.message}`); process.exit(1); }
+  const song = compile(text);
+  if (song.errors.length) {
+    for (const e of song.errors) console.error(`${rest[0]}:${e.line}: error: ${e.msg}`);
+    console.error('No MusicXML: fix the errors first (musicbox check shows them all).');
+    process.exit(1);
+  }
+  let out;
+  try {
+    out = toMusicXML(song, { cue: o.cue, voices: o.voice ? o.voice.split(',').map(s => s.trim()).filter(Boolean) : null, seed: o.seed != null ? +o.seed : 1 });
+  } catch (e) { console.error(e.message); process.exit(1); }
+  if (!o.out) { process.stdout.write(out.xml); process.exit(0); }
+  try { writeFileSync(o.out, out.xml); } catch (e) { console.error(`${o.out}: can't write: ${e.message}`); process.exit(1); }
+  console.log(`${o.out}: cue ${out.cue}, ${out.measures} bars, parts ${out.parts.join(', ')}`);
   process.exit(0);
 }
 const flags = new Set(args.filter(a => a.startsWith('--')));

@@ -127,6 +127,16 @@ npx -y github:andre-larsson/musicbox link --decode 'https://…'     # the score
 
 In the editor, **Copy link** makes a link to the score as it stands, including your edits, so you can send changes back to the agent.
 
+## MusicXML export
+
+`musicbox musicxml` writes one cue as MusicXML, for a notation program or a singing synthesizer such as OpenUtau:
+
+```sh
+musicbox musicxml --cue buoy --voice singer --out singer.musicxml scores/demo/brinelight.scrim
+```
+
+Each melodic voice becomes a part, at sounding pitch, and each bar becomes a measure. The file holds the cue's intro, then its loop once between repeat signs. Patterns in 3 (`steps 3`, `steps 6`) are written in compound time, so `beats 2 steps 3` is 6/8. Drums are left out. The export writes the score as it is written, not as one playthrough sounds: `chance=`, `jitter=` and `gate=` are ignored, and swing is straight. Random notes and pattern choices are rolled once; `--seed N` rolls them differently.
+
 ## Layout
 
 ```
@@ -135,10 +145,11 @@ src/synth.js     Web Audio instruments and effects
 src/player.js    runtime player: scheduling, cues, transitions, layers, beds, events
 src/random.js    seeded dice: random notes, chance, jitter, pattern choices
 src/analyze.js   text report used by the checker and the editor
-bin/musicbox.js  `musicbox check` and `musicbox link`
+bin/musicbox.js  `musicbox check`, `musicbox link` and `musicbox musicxml`
 bin/serve.js     dev server with live reload; --static serves a build
 bin/build.js     builds the static site into dist/
 src/link.js      listen links: a score inside a URL
+src/musicxml.js  MusicXML export of a cue's melodic voices
 editor/          the editor page
 scores/demo/     Brinelight's game score and musicbox feature demos
 test/fixtures/   upstream Scrimshaw examples for compatibility checks
